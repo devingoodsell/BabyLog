@@ -120,6 +120,10 @@ webrtc:
 
 The tunnel still carries only the player page and the tiny signalling, which keeps video off Cloudflare's network.
 
+**Dynamic public IP (e.g. Verizon Fios):** `stun:8555` handles this for you. On each connection go2rtc asks a public STUN server for its current public IP and advertises that, so when your ISP changes the IP, the next viewer just gets the new one. You do not need dynamic DNS or an IP updater. The only static pieces are the Pi's reserved LAN IP and the eero forward rule pointing at it, neither of which changes when the public IP does.
+
+This path only works on a forwardable public IP, not CGNAT. Verizon Fios normally issues a real public IPv4, so a port forward works; if `curl -s https://api.ipify.org` on the Pi matches the WAN IP eero reports and that IP is not in `100.64.0.0/10`, you are forwardable.
+
 ## Token lifetime
 
 `CAMERA_TTL_SEC` in `apps-script/Code.gs` (default 3600) sets how long a token is valid. While the Camera tab is open, Baby Log fetches a fresh token about two minutes before the old one lapses and reloads the frame, so a reconnect always has a valid token. Shorter is more secure but reloads the frame more often; longer means a leaked URL is usable longer.
