@@ -20,6 +20,7 @@ const INVITE_HOURS = 72;     // unused invite links expire after this long
 const PAIR_MINUTES = 15;     // setup codes (moving to the Home Screen app) expire after this long
 const LIST_DAYS = 30;        // how much history the app downloads (Stats shows up to 30 days)
 const FAIL_LIMIT = 30;       // failed redeem attempts allowed per 10 minutes before redeem pauses
+const CAMERA_TTL_SEC = 3600; // how long a minted camera token stays valid (the camera gate checks this)
 
 const DEVICES = 'Devices';
 const INVITES = 'Invites';
@@ -107,6 +108,7 @@ function handle_(req) {
     case 'linkPush': return withLock_(() => linkPush_(req.url, req.secret, req.publicKey));
     case 'pair': return withLock_(() => pair_(dev));
     case 'invite': requireAdmin_(dev); return withLock_(() => invite_(dev, req.name, req.role));
+    case 'cameraToken': requireAdmin_(dev); return cameraToken_();
     case 'people': requireAdmin_(dev); return people_(dev);
     case 'revoke': requireAdmin_(dev); return withLock_(() => revoke_(dev, req.deviceId, req.inviteId));
     case 'signout': return withLock_(() => setDeviceStatus_(dev.id, 'Signed out'));
@@ -149,6 +151,20 @@ function requireAdmin_(dev) {
 
 function publicMe_(dev) {
   return { name: dev.name, role: dev.role, deviceId: dev.id };
+}
+
+// Mints a short-lived, HMAC-signed token that lets an admin view the home camera.
+// Only reachable through the admin-gated 'cameraToken' action above, so members never get one.
+// The camera gate (camera/gate/server.js) holds the same CAMERA_SECRET and verifies the signature
+// and expiry on every request. The secret lives only here and on the gate, never in the browser.
+// Set it once: Project Settings > Script Properties > CAMERA_SECRET = (openssl rand -hex 32).
+function cameraToken_() {
+  const secret = PropertiesService.getScriptProperties().getProperty('CAMERA_SECRET');
+  if (!secret || secret.length < 32) throw fail_('camera_unconfigured', 'Camera access is not set up yet.');
+  const payload = JSON.stringify({ exp: Math.floor(Date.now() / 1000) + CAMERA_TTL_SEC });
+  const payloadB64 = Utilities.base64EncodeWebSafe(payload).replace(/=+$/, '');
+  const sig = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(payloadB64, secret)).replace(/=+$/, '');
+  return { token: payloadB64 + '.' + sig, ttl: CAMERA_TTL_SEC };
 }
 
 /* ================================================================== */

@@ -520,6 +520,7 @@
     if (!auth || $('screen-home').hidden) return;
     $('today').textContent = new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
     $('meBtn').textContent = initial(auth.name);
+    $('cameraBtn').hidden = !(CFG.cameraUrl && auth.role === 'admin');   // camera is admin only
 
     const sorted = entries.slice().sort((a, b) => b.t - a.t);
     const lastFeed = sorted.find(e => e.type === 'breast' || e.type === 'bottle');
@@ -684,13 +685,56 @@
     if (name === 'bottle') { setWhen('bottle', 0); setUnit(prefs.unit); setSource(prefs.source); }
     if (name === 'feed') { setWhenAuto('manual', () => Date.now() - (manual.L + manual.R) * MIN); renderTimer(); }
     if (name === 'settings') renderSettings();
+    if (name === 'camera') openCamera();
     $('scrim').classList.add('open'); openSheet.classList.add('open');
   }
   function closeSheet() {
+    if (openSheet && openSheet.id === 'sheet-camera') stopCamera();
     if (openSheet) openSheet.classList.remove('open');
     $('scrim').classList.remove('open'); openSheet = null;
     if (editing) endEdit();
     if (reloadPending) location.reload();
+  }
+
+  /* ================================================================ */
+  /* Camera (admin only)                                               */
+  /* ================================================================ */
+  // The home camera lives behind an auth gate that only accepts a short-lived token the Apps
+  // Script mints for admins. We fetch a fresh token, load the gate's player in an iframe, and
+  // re-fetch before the token expires so a reconnect keeps working. The iframe handles the live
+  // video and pinch-to-zoom itself (see camera/gate/player.html).
+  let camTimer = null;
+  async function openCamera() {
+    const body = $('cameraBody');
+    body.textContent = '';
+    if (!CFG.cameraUrl) { body.appendChild(h('div', { class: 'cam-status', text: 'Camera is not set up yet.' })); return; }
+    body.appendChild(h('div', { class: 'cam-status', text: 'Connecting to the camera...' }));
+    async function loadFrame(isRefresh) {
+      try {
+        const j = await api('cameraToken');
+        const frame = document.createElement('iframe');
+        frame.className = 'cam-frame';
+        frame.allow = 'autoplay; fullscreen';
+        frame.src = CFG.cameraUrl.replace(/\/+$/, '') + '/?t=' + encodeURIComponent(j.token);
+        body.textContent = '';
+        body.appendChild(frame);
+        const ms = Math.max(60, (j.ttl || 3600) - 120) * 1000;   // refresh before the token lapses
+        clearTimeout(camTimer); camTimer = setTimeout(() => loadFrame(true), ms);
+      } catch (e) {
+        // A blip while refreshing shouldn't drop a working stream: keep it and retry soon.
+        if (isRefresh) { clearTimeout(camTimer); camTimer = setTimeout(() => loadFrame(true), 60000); return; }
+        body.textContent = '';
+        const msg = e.code === 'forbidden' ? 'Only managers can open the camera.'
+          : e.code === 'camera_unconfigured' ? 'Camera access is not set up yet.'
+          : e.code === 'offline' ? 'No connection. Try again.' : e.message;
+        body.appendChild(h('div', { class: 'cam-status', text: msg }));
+      }
+    }
+    loadFrame(false);
+  }
+  function stopCamera() {
+    clearTimeout(camTimer); camTimer = null;
+    const body = $('cameraBody'); if (body) body.textContent = '';   // drop the iframe so the stream stops
   }
   document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => open(b.dataset.open)));
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheet));
@@ -699,6 +743,7 @@
   $('liveSleep').addEventListener('click', () => open('sleep'));
   $('meBtn').addEventListener('click', () => open('settings'));
   $('statsBtn').addEventListener('click', () => open('stats'));
+  $('cameraBtn').addEventListener('click', () => open('camera'));
   $('sync').addEventListener('click', () => { open('sync'); refresh(true, true); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 

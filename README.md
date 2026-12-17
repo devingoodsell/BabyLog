@@ -302,6 +302,10 @@ On iPhone, notifications only work in the Home Screen app (iOS 16.4 or later), n
 
 To stop: turn the switch off on that phone. To stop for everyone, delete the `checkAlerts` trigger in Apps Script under **Triggers** (the clock icon).
 
+## Optional: view the camera
+
+If you self-host a baby camera's video stream (for example a Nanit rerouted through [go2rtc](https://github.com/AlexxIT/go2rtc)), Baby Log can show it on a full-screen **Camera** tab with pinch-to-zoom, visible only to admins. Access is enforced server-side: the app mints a short-lived signed token that only admins can obtain, and a small auth gate in front of the stream verifies it on every request, so a member or anyone who finds the URL is turned away. See [`camera/README.md`](camera/README.md) for the full setup.
+
 ## Making changes later
 
 There are two kinds of change, and they update differently.
