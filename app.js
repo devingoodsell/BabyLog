@@ -703,38 +703,58 @@
   // Script mints for admins. We fetch a fresh token, load the gate's player in an iframe, and
   // re-fetch before the token expires so a reconnect keeps working. The iframe handles the live
   // video and pinch-to-zoom itself (see camera/gate/player.html).
-  let camTimer = null;
+  let camTimer = null;   // reloads the frame with a fresh token before the current one lapses
+  let camIdle = null;    // after close, tears the warm iframe down once the grace period passes
+  let camTok = null;     // in-memory token cache: { token, exp } with exp in epoch seconds
+
+  // A cached token is good to reuse while it has comfortably more than the refresh margin left.
+  const camTokenValid = () => camTok && (camTok.exp - Math.floor(Date.now() / 1000)) > 120;
+
   async function openCamera() {
+    clearTimeout(camIdle); camIdle = null;              // reopening cancels any pending teardown
     const body = $('cameraBody');
+    if (!CFG.cameraUrl) { body.textContent = ''; body.appendChild(h('div', { class: 'cam-status', text: 'Camera is not set up yet.' })); return; }
+    if (body.querySelector('iframe')) return;           // iframe still warm from a recent close: instant reopen, nothing to rebuild
     body.textContent = '';
-    if (!CFG.cameraUrl) { body.appendChild(h('div', { class: 'cam-status', text: 'Camera is not set up yet.' })); return; }
     body.appendChild(h('div', { class: 'cam-status', text: 'Connecting to the camera...' }));
-    async function loadFrame(isRefresh) {
-      try {
-        const j = await api('cameraToken');
-        const frame = document.createElement('iframe');
-        frame.className = 'cam-frame';
-        frame.allow = 'autoplay; fullscreen';
-        frame.src = CFG.cameraUrl.replace(/\/+$/, '') + '/?t=' + encodeURIComponent(j.token);
-        body.textContent = '';
-        body.appendChild(frame);
-        const ms = Math.max(60, (j.ttl || 3600) - 120) * 1000;   // refresh before the token lapses
-        clearTimeout(camTimer); camTimer = setTimeout(() => loadFrame(true), ms);
-      } catch (e) {
-        // A blip while refreshing shouldn't drop a working stream: keep it and retry soon.
-        if (isRefresh) { clearTimeout(camTimer); camTimer = setTimeout(() => loadFrame(true), 60000); return; }
-        body.textContent = '';
-        const msg = e.code === 'forbidden' ? 'Only managers can open the camera.'
-          : e.code === 'camera_unconfigured' ? 'Camera access is not set up yet.'
-          : e.code === 'offline' ? 'No connection. Try again.' : e.message;
-        body.appendChild(h('div', { class: 'cam-status', text: msg }));
-      }
-    }
-    loadFrame(false);
+    loadCameraFrame(false);
   }
+
+  async function loadCameraFrame(isRefresh) {
+    const body = $('cameraBody');
+    try {
+      if (!camTokenValid()) {                            // reuse the cached token; only mint when it's missing or near expiry
+        const j = await api('cameraToken');
+        camTok = { token: j.token, exp: Math.floor(Date.now() / 1000) + (j.ttl || 3600) };
+      }
+      const frame = document.createElement('iframe');
+      frame.className = 'cam-frame';
+      frame.allow = 'autoplay; fullscreen';
+      frame.src = CFG.cameraUrl.replace(/\/+$/, '') + '/?t=' + encodeURIComponent(camTok.token);
+      body.textContent = '';
+      body.appendChild(frame);
+      const ms = Math.max(60, (camTok.exp - Math.floor(Date.now() / 1000)) - 120) * 1000;   // reload before the token lapses
+      clearTimeout(camTimer); camTimer = setTimeout(() => loadCameraFrame(true), ms);
+    } catch (e) {
+      // A blip while refreshing shouldn't drop a working stream: keep it and retry soon.
+      if (isRefresh) { clearTimeout(camTimer); camTimer = setTimeout(() => loadCameraFrame(true), 60000); return; }
+      camTok = null;
+      body.textContent = '';
+      const msg = e.code === 'forbidden' ? 'Only managers can open the camera.'
+        : e.code === 'camera_unconfigured' ? 'Camera access is not set up yet.'
+        : e.code === 'offline' ? 'No connection. Try again.' : e.message;
+      body.appendChild(h('div', { class: 'cam-status', text: msg }));
+    }
+  }
+
+  // Closing keeps the iframe warm for a few minutes so a quick reopen is instant, then tears it
+  // down so the stream actually stops. The token stays cached, so even a later reopen skips the mint.
   function stopCamera() {
-    clearTimeout(camTimer); camTimer = null;
-    const body = $('cameraBody'); if (body) body.textContent = '';   // drop the iframe so the stream stops
+    clearTimeout(camIdle);
+    camIdle = setTimeout(() => {
+      clearTimeout(camTimer); camTimer = null;
+      const body = $('cameraBody'); if (body) body.textContent = '';
+    }, 180000);   // 3-minute grace
   }
   document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => open(b.dataset.open)));
   document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheet));

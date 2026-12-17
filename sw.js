@@ -3,7 +3,7 @@
 // Never touches requests to the Google Sheet.
 // A new release changes CACHE below: the phone then saves the whole new version, switches to it,
 // and the app reloads itself at a quiet moment (see app.js).
-const CACHE = 'babylog-v16';
+const CACHE = 'babylog-v17';
 const SHELL = ['./', 'index.html', 'app.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
   'fonts/nunito-latin-400-normal.woff2', 'fonts/nunito-latin-600-normal.woff2',
