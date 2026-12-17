@@ -92,6 +92,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 header h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: -.01em; }
 header .date { color: var(--muted); font-weight: 600; font-size: 14px; }
 .head-right { display: flex; align-items: center; gap: 8px; }
+.cam-frame { width: 100%; height: 100%; border: 0; display: block; background: #000; }
+.cam-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #bbb; font-size: 15px; text-align: center; padding: 0 24px; }
 .sync { display: inline-flex; align-items: center; gap: 6px; border: 0; background: var(--surface); box-shadow: var(--shadow); border-radius: 999px; padding: 7px 11px; font-size: 12px; font-weight: 800; color: var(--muted); }
 .sync i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .sync[data-state="saving"] i { background: var(--feed); animation: pulse 1s ease-in-out infinite; }
@@ -422,6 +424,7 @@ input[type="time"] { font: inherit; font-weight: 700; border: 1px solid var(--li
   <symbol id="i-visit" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 3v6a4 4 0 0 0 8 0V3M10 13v2a5 5 0 0 0 10 0v-2"/><circle cx="20" cy="11" r="2" fill="currentColor"/></symbol>
   <symbol id="i-length" viewBox="0 0 24 24"><path fill="currentColor" d="M3 8h18v8H3V8Zm2 2v4h14v-4h-1.5v2h-1v-2H15v2h-1v-2h-1.5v2h-1v-2H10v2H9v-2H7.5v2h-1v-2H5Z"/></symbol>
   <symbol id="i-stats" viewBox="0 0 24 24"><path fill="currentColor" d="M4 13a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v7H4v-7Zm6-5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v12h-4V8Zm6 3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v9h-4v-9ZM3 21h18v1.5H3V21Z"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path fill="currentColor" d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Zm8 3.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6Z"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></symbol>
@@ -441,6 +444,7 @@ input[type="time"] { font: inherit; font-weight: 700; border: 1px solid var(--li
       <div class="date" id="today"></div>
     </div>
     <div class="head-right">
+      <button class="iconbtn" id="cameraBtn" type="button" aria-label="Camera" hidden><svg><use href="#i-cam"/></svg></button>
       <button class="iconbtn" id="statsBtn" type="button" aria-label="Stats"><svg><use href="#i-stats"/></svg></button>
       <button class="sync" id="sync" type="button" data-state="ok" aria-label="Sync status"><i></i><span id="syncText">Saved</span></button>
       <button class="avatar" id="meBtn" type="button" aria-label="Settings and people">?</button>
@@ -821,6 +825,12 @@ input[type="time"] { font: inherit; font-weight: 700; border: 1px solid var(--li
   <div class="grab"></div>
   <div class="sheet-head"><h3 id="settingsTitle">Settings</h3><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <div class="pane" id="settingsBody"></div>
+</section>
+
+<!-- Camera (admin only). Full-screen live view; pinch to zoom inside the frame. -->
+<section class="sheet cam" id="sheet-camera" role="dialog" aria-modal="true" aria-label="Camera" style="height:100dvh;max-height:100dvh;border-radius:0;padding:0;background:#000">
+  <button class="x" type="button" data-close aria-label="Close camera" style="position:absolute;top:calc(8px + env(safe-area-inset-top));right:12px;z-index:3;width:40px;height:40px;border-radius:999px;background:rgba(0,0,0,.5);color:#fff;border:0">×</button>
+  <div id="cameraBody" style="position:absolute;inset:0"></div>
 </section>
 
 <!-- Install sheet -->

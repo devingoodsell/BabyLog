@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Camera</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage {
+    position: fixed; inset: 0; overflow: hidden; touch-action: none;
+    background: #000; display: flex; align-items: center; justify-content: center;
+  }
+  /* The vendored go2rtc element holds its own <video> at 100% width/height. */
+  video-stream {
+    display: block; width: 100%; height: 100%;
+    transform-origin: center center; will-change: transform;
+  }
+  video-stream video { object-fit: contain; background: #000; }
+  #msg {
+    position: fixed; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+    color: #bbb; font: 15px/1.5 -apple-system, system-ui, sans-serif; text-align: center; padding: 0 24px;
+  }
+  #hint {
+    position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    color: #888; font: 12px -apple-system, system-ui, sans-serif; background: rgba(0,0,0,.45);
+    padding: 5px 10px; border-radius: 999px; pointer-events: none; transition: opacity .4s; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="msg">Connecting to the camera...</div>
+  <div id="hint">Pinch to zoom · drag to pan · double-tap to reset</div>
+
+<script type="module">
+  const STREAM = {{STREAM}};
+  const TOKEN = new URLSearchParams(location.search).get('t') || '';
+  const stage = document.getElementById('stage');
+  const msg = document.getElementById('msg');
+  const hint = document.getElementById('hint');
+
+  // Load the WebRTC component straight from go2rtc (version-matched), through the gate.
+  let VideoRTC;
+  try {
+    ({ VideoRTC } = await import(`/video-rtc.js?t=${encodeURIComponent(TOKEN)}`));
+    if (!customElements.get('video-stream')) customElements.define('video-stream', VideoRTC);
+  } catch (e) {
+    msg.textContent = 'Could not load the player. Reopen the camera from Baby Log.';
+    throw e;
+  }
+
+  const el = document.createElement('video-stream');
+  el.mode = 'webrtc';            // lowest latency; this gate only serves WebRTC signalling
+  el.media = 'video,audio';
+  el.background = false;
+  const wsOrigin = location.origin.replace(/^http/, 'ws');
+  el.src = `${wsOrigin}/api/ws?src=${encodeURIComponent(STREAM)}&t=${encodeURIComponent(TOKEN)}`;
+  stage.appendChild(el);
+
+  // Hide the "connecting" note once frames arrive; fade the gesture hint.
+  const settle = () => { msg.style.display = 'none'; setTimeout(() => (hint.style.opacity = '0'), 3500); };
+  const waitForVideo = setInterval(() => {
+    const v = el.querySelector('video');
+    if (v) { clearInterval(waitForVideo); v.addEventListener('loadeddata', settle, { once: true }); v.addEventListener('playing', settle, { once: true }); }
+  }, 150);
+
+  /* ---------- pinch to zoom + pan (pure transform, digital zoom) ---------- */
+  let scale = 1, tx = 0, ty = 0;
+  const MIN = 1, MAX = 5;
+  const pts = new Map();               // active pointers
+  let startDist = 0, startScale = 1, startMid = null, startTx = 0, startTy = 0;
+  let lastTap = 0;
+
+  function clampPan() {
+    // Keep the zoomed image from sliding entirely off-screen.
+    const maxX = (stage.clientWidth * (scale - 1)) / 2;
+    const maxY = (stage.clientHeight * (scale - 1)) / 2;
+    tx = Math.max(-maxX, Math.min(maxX, tx));
+    ty = Math.max(-maxY, Math.min(maxY, ty));
+  }
+  function apply() {
+    clampPan();
+    el.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${scale.toFixed(3)})`;
+  }
+  function reset() { scale = 1; tx = 0; ty = 0; apply(); }
+
+  const mid = () => {
+    const a = [...pts.values()];
+    return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2 };
+  };
+  const dist = () => {
+    const a = [...pts.values()];
+    return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+  };
+
+  stage.addEventListener('pointerdown', e => {
+    stage.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) { startDist = dist(); startScale = scale; startMid = mid(); startTx = tx; startTy = ty; }
+    else if (pts.size === 1) {
+      const now = Date.now();
+      if (now - lastTap < 300) reset();      // double-tap resets zoom
+      lastTap = now;
+      startMid = { x: e.clientX, y: e.clientY }; startTx = tx; startTy = ty;
+    }
+  });
+
+  stage.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size >= 2) {
+      const d = dist();
+      if (startDist > 0) scale = Math.max(MIN, Math.min(MAX, startScale * (d / startDist)));
+      const m = mid();
+      tx = startTx + (m.x - startMid.x);
+      ty = startTy + (m.y - startMid.y);
+      apply();
+    } else if (pts.size === 1 && scale > 1) {
+      tx = startTx + (e.clientX - startMid.x);
+      ty = startTy + (e.clientY - startMid.y);
+      apply();
+    }
+  });
+
+  const up = e => {
+    pts.delete(e.pointerId);
+    if (pts.size === 1) { const p = [...pts.values()][0]; startMid = { x: p.x, y: p.y }; startTx = tx; startTy = ty; }
+    if (scale <= MIN + 0.01) reset();
+  };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+</script>
+</body>
+</html>
