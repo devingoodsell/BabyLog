@@ -28,6 +28,9 @@ const SECRET = process.env.CAMERA_SECRET || '';
 const ORIGIN = new URL(process.env.GO2RTC_ORIGIN || 'http://127.0.0.1:1984');
 const STREAM = process.env.STREAM_NAME || 'nanit';
 const PORT = Number(process.env.PORT || 8099);
+// go2rtc rejects a WebSocket whose Origin != its own host (CSRF guard). The gate authenticates every
+// request, so we present go2rtc a same-origin header when proxying.
+const ORIGIN_HDR = ORIGIN.protocol + '//' + ORIGIN.host;
 
 if (!SECRET || SECRET.length < 32) {
   console.error('CAMERA_SECRET is missing or too short (need >= 32 chars). Refusing to start.');
@@ -97,7 +100,7 @@ function proxyHttp(req, res) {
     port: ORIGIN.port,
     method: req.method,
     path: req.url,
-    headers: Object.assign({}, req.headers, { host: ORIGIN.host })
+    headers: Object.assign({}, req.headers, { host: ORIGIN.host, origin: ORIGIN_HDR })
   };
   const up = http.request(opts, r => {
     res.writeHead(r.statusCode || 502, r.headers);
@@ -131,7 +134,7 @@ server.on('upgrade', (req, socket, head) => {
     port: ORIGIN.port,
     method: req.method,
     path: req.url,
-    headers: Object.assign({}, req.headers, { host: ORIGIN.host })
+    headers: Object.assign({}, req.headers, { host: ORIGIN.host, origin: ORIGIN_HDR })
   };
   const up = http.request(opts);
   up.on('upgrade', (upRes, upSocket, upHead) => {
