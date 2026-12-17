@@ -705,10 +705,33 @@
   // video and pinch-to-zoom itself (see camera/gate/player.html).
   let camTimer = null;   // reloads the frame with a fresh token before the current one lapses
   let camIdle = null;    // after close, tears the warm iframe down once the grace period passes
-  let camTok = null;     // in-memory token cache: { token, exp } with exp in epoch seconds
+  let camTok = null;     // token cache: { token, created, exp } in epoch seconds, mirrored in sessionStorage
+  const CAM_TOK_KEY = 'babylog.camtok';
 
-  // A cached token is good to reuse while it has comfortably more than the refresh margin left.
-  const camTokenValid = () => camTok && (camTok.exp - Math.floor(Date.now() / 1000)) > 120;
+  // Memory first, then sessionStorage so the token survives a refresh. Drop it once it is over an
+  // hour old (by its stored creation time) or already expired, so a stale token is never reused.
+  function camTokenGet() {
+    if (!camTok) {
+      try { const raw = sessionStorage.getItem(CAM_TOK_KEY); if (raw) camTok = JSON.parse(raw); } catch (e) { camTok = null; }
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (camTok && (!camTok.token || now - camTok.created >= 3600 || camTok.exp - now <= 0)) camTokenClear();
+    return camTok;
+  }
+  function camTokenSet(t) {
+    camTok = t;
+    try { sessionStorage.setItem(CAM_TOK_KEY, JSON.stringify(t)); } catch (e) {}
+  }
+  function camTokenClear() {
+    camTok = null;
+    try { sessionStorage.removeItem(CAM_TOK_KEY); } catch (e) {}
+  }
+  // Reuse while the token is under an hour old and has more than the refresh margin left.
+  function camTokenValid() {
+    const t = camTokenGet();
+    const now = Math.floor(Date.now() / 1000);
+    return !!(t && now - t.created < 3600 && t.exp - now > 120);
+  }
 
   async function openCamera() {
     clearTimeout(camIdle); camIdle = null;              // reopening cancels any pending teardown
@@ -725,7 +748,8 @@
     try {
       if (!camTokenValid()) {                            // reuse the cached token; only mint when it's missing or near expiry
         const j = await api('cameraToken');
-        camTok = { token: j.token, exp: Math.floor(Date.now() / 1000) + (j.ttl || 3600) };
+        const nowSec = Math.floor(Date.now() / 1000);
+        camTokenSet({ token: j.token, created: nowSec, exp: nowSec + (j.ttl || 3600) });
       }
       const frame = document.createElement('iframe');
       frame.className = 'cam-frame';
@@ -738,7 +762,7 @@
     } catch (e) {
       // A blip while refreshing shouldn't drop a working stream: keep it and retry soon.
       if (isRefresh) { clearTimeout(camTimer); camTimer = setTimeout(() => loadCameraFrame(true), 60000); return; }
-      camTok = null;
+      camTokenClear();
       body.textContent = '';
       const msg = e.code === 'forbidden' ? 'Only managers can open the camera.'
         : e.code === 'camera_unconfigured' ? 'Camera access is not set up yet.'
